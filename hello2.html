@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Teachable Machine Pose Model 주윤서</title>
+    <style>
+        /* 기본 폰트와 배경색 설정 */
+        body {
+            font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+            background-color: #f4f7f6;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        /* 전체 내용을 감싸는 중앙 박스 디자인 */
+        .container {
+            background-color: white;
+            padding: 40px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            text-align: center;
+            max-width: 600px;
+            width: 100%;
+        }
+
+        /* 제목 디자인 */
+        h1 {
+            color: #333;
+            font-size: 24px;
+            margin-top: 0;
+            margin-bottom: 20px;
+        }
+
+        /* 시작 버튼 디자인 */
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.3s ease;
+        }
+
+        button:hover {
+            background-color: #0056b3;
+        }
+
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+
+        /* 웹캠 화면(캔버스) 디자인 */
+        #canvas {
+            margin-top: 25px;
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+            background-color: #000; /* 카메라 켜지기 전 검은 배경 */
+        }
+
+        /* 결과값 나오는 영역 디자인 */
+        #label-container {
+            margin-top: 25px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px; /* 결과 박스 사이의 간격 */
+        }
+
+        /* 개별 결과 박스 디자인 */
+        #label-container div {
+            background-color: #f8f9fa;
+            border: 1px solid #e9ecef;
+            padding: 15px 20px;
+            border-radius: 10px;
+            font-size: 18px;
+            font-weight: 600;
+            color: #495057;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        /* '믿음직스럽다' 배지 디자인 */
+        .badge {
+            background-color: #28a745;
+            color: white;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+            box-shadow: 0 2px 5px rgba(40, 167, 69, 0.4);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Teachable Machine Pose Model 주윤서</h1>
+        
+        <button type="button" id="start-btn" onclick="this.disabled = true; init()">Start</button>
+        
+        <div><canvas id="canvas"></canvas></div>
+        <div id="label-container"></div>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
+    <script type="text/javascript">
+        const URL = "https://teachablemachine.withgoogle.com/models/4AGfEk2BL/";
+        let model, webcam, ctx, labelContainer, maxPredictions;
+
+        async function init() {
+            const modelURL = URL + "model.json";
+            const metadataURL = URL + "metadata.json";
+
+            try {
+                // 'Start' 버튼 텍스트를 'Loading...'으로 변경하여 로딩 중임을 알림
+                document.getElementById('start-btn').innerText = "Loading...";
+
+                model = await tmPose.load(modelURL, metadataURL);
+                maxPredictions = model.getTotalClasses();
+
+                const size = 500;
+                const flip = true; 
+                webcam = new tmPose.Webcam(size, size, flip);
+                
+                await webcam.setup(); 
+                await webcam.play();  
+                window.requestAnimationFrame(loop);
+
+                const canvas = document.getElementById("canvas");
+                canvas.width = size; 
+                canvas.height = size;
+                ctx = canvas.getContext("2d"); 
+                labelContainer = document.getElementById("label-container");
+                
+                // 로딩이 끝나면 버튼 텍스트를 'Running'으로 변경
+                document.getElementById('start-btn').innerText = "Running";
+
+                for (let i = 0; i < maxPredictions; i++) { 
+                    labelContainer.appendChild(document.createElement("div"));
+                }
+            } catch (error) {
+                alert("카메라를 불러오지 못했습니다. 카메라 접근 권한을 허용해주세요.");
+                console.error(error);
+                // 에러가 나면 버튼을 다시 누를 수 있게 원상태로 복구
+                const startBtn = document.getElementById('start-btn');
+                startBtn.disabled = false;
+                startBtn.innerText = "Start";
+            }
+        }
+
+        async function loop(timestamp) {
+            webcam.update(); 
+            await predict(); 
+            window.requestAnimationFrame(loop); 
+        }
+
+        async function predict() {
+            const { pose, posenetOutput } = await model.estimatePose(webcam.canvas);
+            const prediction = await model.predict(posenetOutput);
+
+            for (let i = 0; i < maxPredictions; i++) {
+                let className = prediction[i].className;
+                let probability = prediction[i].probability; 
+                let percent = (probability * 100).toFixed(0);
+                
+                // 기본 텍스트 (동작 이름 : 확률%)
+                let classPrediction = `<span>${className}</span> <span>${percent}%</span>`;
+
+                // 확률이 70% 이상일 경우 배지 추가 (UI 변경점에 맞춤)
+                if (probability >= 0.7) {
+                    classPrediction = `<span>${className}</span> <div><span>${percent}%</span> <span class='badge'>✨ 믿음직스럽다</span></div>`;
+                }
+
+                labelContainer.childNodes[i].innerHTML = classPrediction;
+            }
+
+            drawPose(pose);
+        }
+
+        function drawPose(pose) {
+            if (webcam.canvas) {
+                ctx.drawImage(webcam.canvas, 0, 0); 
+                if (pose) {
+                    const minPartConfidence = 0.5; 
+                    tmPose.drawKeypoints(pose.keypoints, minPartConfidence, ctx); 
+                    tmPose.drawSkeleton(pose.keypoints, minPartConfidence, ctx);  
+                }
+            }
+        }
+    </script>
+</body>
+</html>
